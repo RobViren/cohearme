@@ -291,7 +291,7 @@ unsafe fn self_head(q: &[f32], k: &[f32], v: &[f32], n: usize, off: usize, out: 
 fn to_f16(x: &[f32]) -> Vec<u16> {
     use std::arch::x86_64::*;
     let mut out = vec![0u16; x.len()];
-    for (o, c) in out.chunks_exact_mut(8).zip(x.chunks_exact(8)) {
+    for (o, c) in out.as_chunks_mut::<8>().0.iter_mut().zip(x.as_chunks::<8>().0.iter()) {
         unsafe {
             let h = _mm256_cvtps_ph::<_MM_FROUND_TO_NEAREST_INT>(_mm256_loadu_ps(c.as_ptr()));
             _mm_storeu_si128(o.as_mut_ptr() as *mut __m128i, h);

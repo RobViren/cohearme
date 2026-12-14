@@ -17,7 +17,7 @@ const FF: usize = 2304;
 const KERNEL: usize = 9;
 const SUB: usize = 256;
 pub const DEC: usize = 1024;
-const EPS: f32 = 2.44140625e-10;
+const EPS: f32 = 2.441_406_2e-10;
 const ATT_BLOCK: usize = 48;
 /// The CTC word timestamp head reads the output of this many blocks. Its class JUNK wins every frame (the reference
 /// only uses the head for forced alignment over a transcript's own tokens), so speech is read as blank versus the

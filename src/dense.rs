@@ -164,15 +164,15 @@ pub fn linear(pool: &Pool, b: &Packed, a: *const f32, rows: usize, c: *mut f32) 
 pub unsafe fn exp8(x: F8) -> F8 {
     unsafe {
         let x = min(max(x, set(-87.33654)), set(88.0));
-        let n = round(mul(x, set(1.442_695_040_888_963_4)));
-        let mut r = fnma(n, set(0.693359375), x);
-        r = fnma(n, set(-2.12194440e-4), r);
-        let mut p = set(1.9875691500e-4);
-        p = fma(p, r, set(1.3981999507e-3));
-        p = fma(p, r, set(8.3334519073e-3));
-        p = fma(p, r, set(4.1665795894e-2));
-        p = fma(p, r, set(1.6666665459e-1));
-        p = fma(p, r, set(5.0000001201e-1));
+        let n = round(mul(x, set(std::f32::consts::LOG2_E)));
+        let mut r = fnma(n, set(0.693_359_4), x);
+        r = fnma(n, set(-2.121_944_4e-4), r);
+        let mut p = set(1.987_569_1e-4);
+        p = fma(p, r, set(1.398_199_9e-3));
+        p = fma(p, r, set(8.333_452e-3));
+        p = fma(p, r, set(4.166_579_6e-2));
+        p = fma(p, r, set(1.666_666_6e-1));
+        p = fma(p, r, set(5e-1));
         p = add(fma(p, mul(r, r), r), set(1.0));
         mul(p, pow2(n))
     }

@@ -81,10 +81,10 @@ impl SafeTensors {
     pub fn f32(&self, name: &str) -> io::Result<Vec<f32>> {
         let b = self.bytes(name)?;
         match self.get(name)?.dtype.as_str() {
-            "F32" => Ok(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()),
-            "F16" => Ok(b.chunks_exact(2).map(|c| f16(u16::from_le_bytes([c[0], c[1]]))).collect()),
-            "BF16" => Ok(b.chunks_exact(2).map(|c| bf16(u16::from_le_bytes([c[0], c[1]]))).collect()),
-            "I32" => Ok(b.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32).collect()),
+            "F32" => Ok(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()),
+            "F16" => Ok(b.as_chunks::<2>().0.iter().map(|c| f16(u16::from_le_bytes([c[0], c[1]]))).collect()),
+            "BF16" => Ok(b.as_chunks::<2>().0.iter().map(|c| bf16(u16::from_le_bytes([c[0], c[1]]))).collect()),
+            "I32" => Ok(b.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32).collect()),
             d => Err(bad(format!("{name}: dtype {d}"))),
         }
     }

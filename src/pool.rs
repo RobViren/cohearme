@@ -260,7 +260,7 @@ mod cpu {
             }
         }
         cores.sort_by_key(|c| c.0);
-        cores.sort_by(|a, b| b.1.cmp(&a.1));
+        cores.sort_by_key(|c| std::cmp::Reverse(c.1));
         let slow = |f: i64| f * 10 < top * 9;
         let mut out: Vec<Cpu> = cores.iter().map(|c| Cpu { id: c.2, slow: slow(c.1), sibling: false }).collect();
         out.extend(spare.iter().map(|&(f, id)| Cpu { id, slow: slow(f), sibling: true }));
