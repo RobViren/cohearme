@@ -18,6 +18,8 @@ pub struct SafeTensors {
     file: File,
     base: u64,
     pub t: HashMap<String, Tensor>,
+    /// sha256 of the JSON header, which fixes every tensor's name, dtype, shape and place in the file.
+    pub header_sha: String,
 }
 
 pub fn bad(msg: impl Into<String>) -> io::Error {
@@ -30,8 +32,14 @@ impl SafeTensors {
         let mut n = [0u8; 8];
         file.read_exact_at(&mut n, 0)?;
         let n = u64::from_le_bytes(n);
+        let len = file.metadata()?.len();
+        if n > len - 8 || n > 1 << 28 {
+            return Err(bad(format!("{}: header of {n} bytes in a file of {len}", path.display())));
+        }
         let mut h = vec![0u8; n as usize];
         file.read_exact_at(&mut h, 8)?;
+        let mut sha = crate::sha256::Sha256::default();
+        sha.update(&h);
         let header = Json::parse(std::str::from_utf8(&h).map_err(|_| bad("safetensors header"))?)
             .ok_or_else(|| bad("safetensors header"))?;
         let mut t = HashMap::new();
@@ -40,16 +48,13 @@ impl SafeTensors {
                 continue;
             }
             let off = v.get("data_offsets").map(|o| o.arr()).unwrap_or(&[]);
-            t.insert(
-                name.clone(),
-                Tensor {
-                    dtype: v.get("dtype").map_or("", |d| d.str()).to_string(),
-                    start: off.first().map_or(0, |x| x.num() as u64),
-                    end: off.get(1).map_or(0, |x| x.num() as u64),
-                },
-            );
+            let (start, end) = (off.first().map_or(0, |x| x.num() as u64), off.get(1).map_or(0, |x| x.num() as u64));
+            if start > end || end > len - 8 - n {
+                return Err(bad(format!("{}: {name} at bytes {start}..{end} is past the end", path.display())));
+            }
+            t.insert(name.clone(), Tensor { dtype: v.get("dtype").map_or("", |d| d.str()).to_string(), start, end });
         }
-        Ok(SafeTensors { file, base: 8 + n, t })
+        Ok(SafeTensors { file, base: 8 + n, t, header_sha: sha.hex() })
     }
 
     pub fn get(&self, name: &str) -> io::Result<&Tensor> {

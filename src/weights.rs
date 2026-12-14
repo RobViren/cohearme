@@ -12,6 +12,9 @@ pub const FILES: [(&str, u64, &str); 2] = [
     ("model.safetensors", 912147414, "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"),
     ("tokenizer.json", 1816684, "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"),
 ];
+/// sha256 of model.safetensors' JSON header at REVISION. Model::load refuses any other layout, so tensor shapes need
+/// no checks of their own.
+pub const HEADER_SHA: &str = "5c73e1faac2bb2311932fb600e7f5d31b1c5f74aa5c54eadaf206e74d2555bcf";
 
 fn var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)

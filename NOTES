@@ -120,7 +120,8 @@ Results on neon_bench (10 clips, 3513 s, 7721 words; 100 ms blocks unless noted;
   same, 2.5 s blocks      166  33/22/24                17              2.84%          203      1.00/1.32 s            0.27/0.34 s
 Pause latency is end of the last word to its text (0.6 s pause plus up to one check plus transcription); finish is
 end of audio to the last text, what RantCoding waits on. The CPU averaged under 15% busy before each run.
-Silence gate: when every open sample is under -60 dBFS the check trims without the encoder. Rob's phone recordings
+Silence gate (model::silent): when under 0.1 s worth of open samples stray from their mean by -60 dBFS, the check
+trims without the encoder. Rob's phone recordings
 sit near -84 dBFS between sentences (quietest 5% of 100 ms windows). A 30 s open stream of such silence costs 0.01 s
 CPU (10.4 s before); at -40 dBFS noise it is still 10.3 s, the checks running the encoder over ~1.5 s at 8-way.
 Same results with the gate (2.74% vs Gemini, 63 pause cuts, p50 1.08 s, finish 0.22 s). Checking only every 2 s
@@ -129,3 +130,17 @@ longer leading silence changes what nano drops. Not kept.
 Busy time for 3513 s: whole-file 35 s; streaming 228 s at 100 ms blocks (190 s of it speech checks every 0.5 s),
 86 s at 2.5 s blocks. Remaining cut errors are mostly the context dedup keeping a re-transcribed word that changed
 spelling ("their request in" -> "they're requesting"), and some recoveries the whole-file run lost.
+
+HOSTILE INPUT (tests/hostile.rs, fuzz/; the model tests are #[ignore] since they need the weights:
+COHEARME_MODEL_DIR=models/nano cargo test --release -- --ignored; fuzz: cargo +nightly fuzz run -a TARGET)
+Nano invents text when it hears nothing: a few ms of audio gave 506 tokens of "Can you tell us a little bit more about
+that, Mr. President?", digital silence (and NaN or inf samples, which become 0) "I'm gonna go ahead and do this.", and a
+DC offset resampled from 1 or 8 kHz the same line repeated to the token limit. White noise, clipping and in-place DC
+gave "". So Model::chunks returns "" for audio under 0.25 s or `silent`, the decoder stops at 16 tokens plus one per
+80 ms frame (12.5 a second; the densest real chunk on the bench set is 4.3), and the stream checks at most every 80 ms
+(check_every 0 with one-sample pushes ran the encoder per sample: 54 s for 40 s of audio). Stream options that are
+NaN or negative take defaults. Model::load refuses any model.safetensors whose JSON header differs from the pinned
+one (weights::HEADER_SHA), so tensor shapes need no checks; SafeTensors::open bounds the header and every tensor by
+the file size. The JSON parser stops at 64 levels of nesting rather than recursing until the stack overflows, tokenizer.json errors
+replace panics on missing or huge ids, and decode skips unknown ids. Noise is not silence: with pause 0 and min 0 a
+stream of white noise still closes short "Yeah." and "Thank you." segments; with default options it gives none.

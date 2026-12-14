@@ -18,6 +18,9 @@ const FF: usize = 3072;
 pub const VOCAB: usize = 16384;
 pub const EOS: u32 = 3;
 pub const MAX_LEN: usize = 512;
+/// Tokens per chunk are capped at this plus one per 80 ms frame (12.5 a second; dense speech runs near 4), so noise
+/// cannot keep the decoder looping.
+const MAX_TOKENS_BASE: usize = 16;
 
 struct Layer {
     qkv: Lin, // [q 1024; k 512; v 512]
@@ -217,14 +220,15 @@ impl Decoder {
             let mut ss: Vec<&mut State> = states.iter_mut().collect();
             logits = self.step(pool, &mut ss, &vec![p; live.len()]);
         }
+        let limit: Vec<usize> = encs.iter().map(|e| (MAX_TOKENS_BASE + e.1).min(MAX_LEN - prompt.len())).collect();
         while !live.is_empty() {
             let mut next = Vec::new();
             let mut keep = Vec::new();
             for (b, &i) in live.iter().enumerate() {
                 let tok = unsafe { dense::argmax(&logits[b * VOCAB..(b + 1) * VOCAB]) } as u32;
-                if tok != EOS && prompt.len() + outs[i].len() < MAX_LEN {
+                if tok != EOS && outs[i].len() < limit[i] {
                     outs[i].push(tok);
-                    if prompt.len() + outs[i].len() < MAX_LEN {
+                    if outs[i].len() < limit[i] {
                         keep.push(i);
                         next.push(tok);
                     }

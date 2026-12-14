@@ -6,21 +6,19 @@
 //! Nano also drops quiet words near the start of its input, so each segment is transcribed with about `context`
 //! seconds of the audio before it, starting at a gap, and the words that repeat the end of the text so far are removed.
 
-use crate::model::Model;
+use crate::model::{MIN_SAMPLES, Model, silent};
 use crate::resample::Resampler;
 
 pub const RATE: usize = 16000;
 /// Lowest input rate accepted; below it a stream ignores its audio.
 pub const MIN_RATE: u32 = 1000;
 const FRAME: usize = 1280;
-const MIN_SAMPLES: usize = RATE / 4;
 /// A run of word frames shorter than this is noise, not speech.
 const MIN_WORD_FRAMES: usize = 2;
 /// Routine checks scan only this much of the end of the buffer; the length cap and `finish` scan all of it.
 const WINDOW: usize = 8 * RATE;
-/// Open audio whose every sample is below this (-60 dBFS) holds no words, so it is trimmed without running the
-/// encoder. Headset and phone mics with noise suppression sit near -80 dBFS between sentences.
-const SILENT: f32 = 1e-3;
+/// Shortest check interval: one 80 ms frame, so tiny pushes cannot each run the encoder.
+const MIN_CHECK: f32 = 0.08;
 /// Words of committed text kept to find the repeated context in the next segment's text.
 const TAIL: usize = 30;
 
@@ -86,8 +84,18 @@ impl Model {
         self.stream_with(rate, StreamOpts::default())
     }
 
+    /// Negative or NaN options take their defaults. max_seconds is held to 2..35, check_every to at least MIN_CHECK,
+    /// context to at most 10, the rest to at most an hour.
     pub fn stream_with(&mut self, rate: u32, opts: StreamOpts) -> Stream<'_> {
-        let opts = StreamOpts { max_seconds: opts.max_seconds.clamp(2.0, 35.0), ..opts };
+        let d = StreamOpts::default();
+        let pick = |v: f32, d: f32, max: f32| if v >= 0.0 { v.min(max) } else { d };
+        let opts = StreamOpts {
+            pause: pick(opts.pause, d.pause, 3600.0),
+            min_seconds: pick(opts.min_seconds, d.min_seconds, 3600.0),
+            max_seconds: pick(opts.max_seconds, d.max_seconds, 35.0).max(2.0),
+            check_every: pick(opts.check_every, d.check_every, 3600.0).max(MIN_CHECK),
+            context: pick(opts.context, d.context, 10.0),
+        };
         let resampler =
             (rate != RATE as u32).then(|| Resampler::new(if rate < MIN_RATE { 0 } else { rate }, RATE as u32));
         let s = Parked { resampler, opts, pcm: Vec::new(), ctx: 0, tail: Vec::new(), origin: 0, checked: 0, finals: 0 };
@@ -182,7 +190,7 @@ impl Stream<'_> {
         };
         let held = at(o.pause);
         let trim = || (n - ctx > 2 * held + MIN_SAMPLES).then(|| Cut::Drop(n - held));
-        if !last && self.s.pcm[ctx..].iter().all(|v| v.abs() < SILENT) {
+        if !last && silent(&self.s.pcm[ctx..]) {
             return trim();
         }
         let full = last || n <= WINDOW || n as f32 > o.max_seconds * RATE as f32;

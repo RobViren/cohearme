@@ -15,6 +15,19 @@ const RATE: usize = 16000;
 const CHUNK: usize = 35 * RATE;
 const SEARCH: usize = 5 * RATE;
 const WINDOW: usize = 1600;
+/// Shorter audio gives "": nano hallucinates a full 512 tokens on a few ms of input.
+pub const MIN_SAMPLES: usize = RATE / 4;
+/// See `silent`. Headset and phone mics with noise suppression sit near -80 dBFS between sentences.
+const SILENT: f32 = 1e-3;
+const MIN_LOUD: usize = RATE / 10;
+
+/// Fewer than 0.1 s worth of samples stray from the mean by -60 dBFS: digital silence, a DC offset (with the
+/// resampler's ramps at its ends) or lone clicks. Such audio gives "" without running the model; on it nano says
+/// "I'm gonna go ahead and do this."
+pub fn silent(pcm: &[f32]) -> bool {
+    let mean = (pcm.iter().map(|&v| v as f64).sum::<f64>() / pcm.len().max(1) as f64) as f32;
+    pcm.iter().filter(|&&v| (v - mean).abs() >= SILENT).take(MIN_LOUD).count() < MIN_LOUD
+}
 
 #[derive(Default, Clone, Copy)]
 pub struct Times {
@@ -66,12 +79,21 @@ impl Model {
                 "cohearme needs an x86-64 CPU with AVX2, FMA and F16C",
             ));
         }
-        let st = SafeTensors::open(&dir.join("model.safetensors"))?;
+        let path = dir.join("model.safetensors");
+        let st = SafeTensors::open(&path)?;
+        if st.header_sha != crate::weights::HEADER_SHA {
+            return Err(crate::st::bad(format!(
+                "{}: not the safetensors layout of {} at revision {}",
+                path.display(),
+                crate::weights::REPO,
+                crate::weights::REVISION
+            )));
+        }
         let tok = Tokenizer::load(&dir.join("tokenizer.json"))?;
         let prompt = ["\u{2581}", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>", "<|en|>"]
             .iter()
             .map(|p| tok.id(p))
-            .collect();
+            .collect::<io::Result<_>>()?;
         Ok(Model {
             enc: Encoder::load(&st, int8)?,
             dec: Decoder::load(&st, int8, q4)?,
@@ -110,11 +132,16 @@ impl Model {
         m
     }
 
-    /// Encodes each chunk, then decodes them as one batch.
+    /// Encodes each chunk, then decodes them as one batch. Chunks too short or silent to hold words give "".
     pub fn chunks(&mut self, pcms: &[&[f32]]) -> Vec<String> {
+        let live: Vec<usize> = (0..pcms.len()).filter(|&i| pcms[i].len() >= MIN_SAMPLES && !silent(pcms[i])).collect();
+        let mut out = vec![String::new(); pcms.len()];
+        if live.is_empty() {
+            return out;
+        }
         let pool = &*self.pool;
         let mut encs = Vec::new();
-        for pcm in pcms {
+        for pcm in live.iter().map(|&i| pcms[i]) {
             let t0 = Instant::now();
             let (mel, _, valid) = frontend::log_mel(pool, pcm);
             let t1 = Instant::now();
@@ -126,7 +153,10 @@ impl Model {
         let ids = self.dec.greedy(pool, &encs, &self.prompt);
         self.times.decoder += t2.elapsed().as_secs_f64();
         self.times.tokens += ids.iter().map(|i| i.len()).sum::<usize>();
-        ids.iter().map(|i| self.tok.decode(i)).collect()
+        for (&i, ids) in live.iter().zip(&ids) {
+            out[i] = self.tok.decode(ids);
+        }
+        out
     }
 }
 

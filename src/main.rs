@@ -16,6 +16,11 @@ use cohearme::{audio, frontend, pool, prof, simd, st, weights, wer};
 use std::path::PathBuf;
 use std::time::Instant;
 
+fn fail(e: std::io::Error) -> ! {
+    eprintln!("cohearme: {e}");
+    std::process::exit(1)
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut threads = 0;
@@ -39,10 +44,6 @@ fn main() {
     if rest.first().map(|s| s.as_str()) == Some("score") {
         return score(&rest[1], &rest[2]);
     }
-    let fail = |e: std::io::Error| -> ! {
-        eprintln!("cohearme: {e}");
-        std::process::exit(1)
-    };
     if !simd::supported() {
         fail(std::io::Error::other("needs an x86-64 CPU with AVX2, FMA and F16C"));
     }
@@ -62,7 +63,7 @@ fn main() {
         Some("check") => check(&mut m, &rest[1]),
         Some("stream") => stream(&mut m, &rest[1..]),
         Some("speech") => {
-            let (pcm, _) = audio::load(&rest[1]);
+            let (pcm, _) = audio::load(&rest[1]).unwrap_or_else(|e| fail(e));
             let t = Instant::now();
             let line: String = m.speech(&pcm).iter().map(|&v| if v > 0.0 { '#' } else { '_' }).collect();
             eprintln!("speech {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -85,13 +86,24 @@ fn main() {
             }
         }
         _ => {
+            let mut failed = false;
             for f in &rest {
-                let (pcm, _) = audio::load(f);
+                let (pcm, _) = match audio::load(f) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        eprintln!("cohearme: {e}");
+                        failed = true;
+                        continue;
+                    }
+                };
                 let t = Instant::now();
                 let text = m.transcribe(&pcm, 16000);
                 let secs = pcm.len() as f64 / 16000.0;
                 eprintln!("{f} {secs:.1}s {:.3}s", t.elapsed().as_secs_f64());
                 println!("{text}");
+            }
+            if failed {
+                std::process::exit(1);
             }
         }
     }
@@ -114,7 +126,7 @@ fn bench(m: &mut Model, args: &[String]) {
     let mut hyps = String::new();
     println!("file\trate\tsecs\ttime\trtf\twer\tedits/words");
     for name in std::fs::read_to_string(&set).unwrap().split_whitespace() {
-        let (pcm, rate) = audio::load(&format!("{audio_dir}/{name}"));
+        let (pcm, rate) = audio::load(&format!("{audio_dir}/{name}")).unwrap_or_else(|e| fail(e));
         let s = pcm.len() as f64 / 16000.0;
         let t = Instant::now();
         let text = m.transcribe(&pcm, 16000);
@@ -173,7 +185,7 @@ fn stream(m: &mut Model, args: &[String]) {
     println!("file\tsecs\tbusy\tsegs\tlat_mean\tlat_max\tfinish");
     for f in &files {
         let name = std::path::Path::new(f).file_stem().unwrap().to_string_lossy().to_string();
-        let (pcm, _) = audio::load(f);
+        let (pcm, _) = audio::load(f).unwrap_or_else(|e| fail(e));
         let secs = pcm.len() as f64 / 16000.0;
         let t0 = Instant::now();
         let mut texts = Vec::new();
