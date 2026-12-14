@@ -121,7 +121,7 @@ fn frame(t: &Tables, x: &[f32], out: &mut [f32]) {
     }
 }
 
-/// [n / 160 + 1][128], normalized over the first valid = n / 160 frames. The trailing frame is zeroed.
+/// `[n / 160 + 1][128]`, normalized over the first valid = n / 160 frames. The trailing frame is zeroed.
 pub fn log_mel(pool: &Pool, pcm: &[f32]) -> (Vec<f32>, usize, usize) {
     let t = tables();
     let n = pcm.len();

@@ -7,14 +7,16 @@ Give it mono audio at any sample rate from 1 kHz. It resamples to 16 kHz, cuts l
 ## Use
 
 ```toml
-cohearme = "0.1"
+cohearme = "0.2"
 ```
 
 ```rust
 use cohearme::{Model, Pool};
+use std::path::Path;
 
 let pool = Pool::new(0); // 0 = one thread per fast physical core, pinned
 let mut model = Model::new(pool)?; // downloads the weights on first use
+// or Model::load(Path::new("/models/nano"), pool)? for a folder you manage
 
 // A whole recording: mono f32 at any rate
 let text = model.transcribe(&pcm, 44100);
@@ -29,7 +31,7 @@ for seg in stream.finish() {
 }
 ```
 
-`stream.park()` detaches a stream and `model.resume(parked)` picks it up again, so one model serves several interleaved streams. `Model::stream_with` takes `StreamOpts`: pause length, minimum and maximum segment length, check interval and left context. By default a segment closes at the first 0.6 s pause after it reaches 20 s, or at its longest pause by 30 s. `Model::load(dir, pool, true, 0)` loads from a directory you manage.
+`stream.park()` detaches a stream and `model.resume(parked)` picks it up again, so one model serves several interleaved streams. `Model::stream_with` takes `StreamOpts`: pause length, minimum and maximum segment length, check interval and left context. By default a segment closes at the first 0.6 s pause after it reaches 20 s, or at its longest pause by 30 s. Errors are `std::io::Error`.
 
 Hostile input is safe: silence, NaN and infinite samples, audio under 0.25 s and rates below 1 kHz give empty text, the decoder stops at 12.5 tokens per second of audio, and corrupt weight or tokenizer files give an error.
 
@@ -39,15 +41,19 @@ The `cohearme` binary reads any audio or video file through ffmpeg.
 
 ```sh
 cargo install cohearme
-cohearme talk.flac meeting.webm          # one line of text per file
-cohearme stream --block 100 talk.flac    # simulated real-time streaming, segments and latency
-cohearme -t 4 talk.flac                  # four threads
+cohearme transcribe talk.flac meeting.webm   # one line of text per file
+cohearme stream --block 100 talk.flac        # simulated real-time streaming, one line per segment
+cohearme paths                               # where the model folder resolves and whether it is complete
+cohearme -m ~/models/nano -t 4 transcribe talk.flac   # model folder, four threads
+cohearme --help
 ```
+
+Errors print one line and exit with code 2.
 
 ## Hardware
 
 - **x86-64 with AVX2, FMA and F16C** (Intel Haswell, AMD Zen and later), Linux. AVX-VNNI is used for the int8 matmuls when present and roughly doubles speed.
-- No build flags needed: kernels enable AVX2 per function and check the CPU at run time. Without AVX2, `Model::new` returns an `Unsupported` error instead of crashing.
+- No build flags needed: kernels enable AVX2 per function and check the CPU at run time. Without AVX2, `Model::new` returns an `Unsupported` error instead of crashing. Other architectures fail to compile.
 - English only. The model knows 14 languages; this engine always asks for English.
 
 ## Numbers
@@ -67,13 +73,23 @@ Load takes 0.9 s. Resident memory is 600 MB after load and peaks near 720 MB whi
 
 ## Weights
 
-`Model::new` uses `model.safetensors` (bf16, quantized to int8 at load, 912 MB) and `tokenizer.json` from CohereLabs/cohere-transcribe-2.0-nano at a pinned revision, checked by size and SHA-256. They live in the Hugging Face hub cache in huggingface_hub's layout, so Python tools and cohearme share one copy.
+The model is `model.safetensors` (bf16, quantized to int8 at load, 912 MB) and `tokenizer.json` from CohereLabs/cohere-transcribe-2.0-nano at a pinned revision, checked by size and SHA-256. The model folder is the first of:
 
-- `COHEARME_MODEL_DIR`: a directory that already holds both files. Nothing is downloaded.
-- Otherwise `$HF_HUB_CACHE`, `$HF_HOME/hub`, or `~/.cache/huggingface/hub`.
-- `COHEARME_ISA=base` turns off AVX-VNNI, to measure the plain AVX2 path.
+1. A folder you give: `Model::load(dir, pool)` or `cohearme -m DIR`. Used as it is.
+2. `COHEARME_MODEL_DIR`. Used as it is.
+3. The Hugging Face hub cache (`$HF_HUB_CACHE`, `$HF_HOME/hub`, or `~/.cache/huggingface/hub`) in huggingface_hub's layout, so Python tools and cohearme share one copy. Missing files download here.
+
+`COHEARME_ISA=base` turns off AVX-VNNI, to measure the plain AVX2 path.
 
 Downloads stream to a temporary file and are renamed into place only after the checks pass. Turn off the default `download` feature to drop the HTTP client; missing files are then an error.
+
+## Tests
+
+```sh
+cargo test --release                                    # parsers, corrupt files, absurd resample rates
+COHEARME_MODEL_DIR=DIR cargo test --release -- --ignored   # with the weights: every whole-file and stream edge case
+cargo +nightly fuzz run -a stream -- -max_total_time=60     # targets: audio, stream, tokenizer, weights
+```
 
 ## License and credits
 

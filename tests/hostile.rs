@@ -77,9 +77,9 @@ fn model_dir_corrupt() {
     let st = [&(header.len() as u64).to_le_bytes()[..], header, &[0u8; 8]].concat();
     std::fs::write(dir.join("model.safetensors"), st).unwrap();
     std::fs::write(dir.join("tokenizer.json"), "{}").unwrap();
-    assert!(Model::load(&dir, Pool::new(1), true, 0).is_err());
+    assert!(Model::load(&dir, Pool::new(1)).is_err());
     std::fs::remove_file(dir.join("model.safetensors")).unwrap();
-    assert!(Model::load(&dir, Pool::new(1), true, 0).is_err());
+    assert!(Model::load(&dir, Pool::new(1)).is_err());
 }
 
 #[test]

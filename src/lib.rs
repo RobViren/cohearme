@@ -1,28 +1,44 @@
-//! cohearme: Cohere Transcribe 2.0 nano on x86-64 AVX2. Model::transcribe for whole recordings,
-//! Model::stream for audio arriving in blocks.
+//! Cohere Transcribe 2.0 nano speech to text on x86-64 with AVX2, FMA and F16C. `Model::transcribe` for whole
+//! recordings, `Model::stream` for audio arriving in blocks. `weights` says where the model files come from.
 
-pub mod audio;
-pub mod decoder;
-pub mod dense;
-pub mod encoder;
-pub mod frontend;
-pub mod int4;
-pub mod int8;
-pub mod json;
-pub mod kernels;
-pub mod lin;
-pub mod model;
-pub mod pool;
-pub mod prof;
-pub mod resample;
-pub mod sha256;
-pub mod simd;
-pub mod st;
-pub mod stream;
-pub mod tokenizer;
+#[cfg(not(target_arch = "x86_64"))]
+compile_error!("cohearme supports only x86_64 (AVX2, FMA and F16C, checked at run time)");
+
+mod dense;
+mod int4;
+mod int8;
+mod kernels;
+mod lin;
+mod pool;
+mod sha256;
+mod stream;
 pub mod weights;
+
+#[doc(hidden)]
+pub mod audio;
+#[doc(hidden)]
+pub mod decoder;
+#[doc(hidden)]
+pub mod encoder;
+#[doc(hidden)]
+pub mod frontend;
+#[doc(hidden)]
+pub mod json;
+#[doc(hidden)]
+pub mod model;
+#[doc(hidden)]
+pub mod prof;
+#[doc(hidden)]
+pub mod resample;
+#[doc(hidden)]
+pub mod simd;
+#[doc(hidden)]
+pub mod st;
+#[doc(hidden)]
+pub mod tokenizer;
+#[doc(hidden)]
 pub mod wer;
 
 pub use model::Model;
 pub use pool::Pool;
-pub use stream::{Parked, Segment, Stream, StreamOpts};
+pub use stream::{MIN_RATE, Parked, Segment, Stream, StreamOpts};

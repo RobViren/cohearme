@@ -54,8 +54,8 @@ fuzz_target!(|x: (u8, u32, &[u8])| {
             let _ = s.f32(name);
         }
     }
-    assert!(Model::load(a, Pool::new(1), true, 0).is_err());
+    assert!(Model::load(a, Pool::new(1)).is_err());
     std::fs::write(b.join("tokenizer.json"), bytes).unwrap();
     let _ = Tokenizer::load(&b.join("tokenizer.json"));
-    assert!(Model::load(b, Pool::new(1), true, 0).is_err());
+    assert!(Model::load(b, Pool::new(1)).is_err());
 });

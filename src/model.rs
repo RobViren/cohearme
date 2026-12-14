@@ -38,13 +38,22 @@ pub struct Times {
     pub tokens: usize,
 }
 
+/// The loaded model. Not shared between threads: `transcribe` and streams take `&mut self`. Park a stream to use the
+/// model for something else, then resume it.
 pub struct Model {
+    #[doc(hidden)]
     pub pool: Arc<Pool>,
+    #[doc(hidden)]
     pub enc: Encoder,
+    #[doc(hidden)]
     pub dec: Decoder,
+    #[doc(hidden)]
     pub tok: Tokenizer,
     prompt: Vec<u32>,
+    #[doc(hidden)]
     pub times: Times,
+    /// Chunks of one long recording decoded together.
+    #[doc(hidden)]
     pub batch: usize,
     _trim: Trim,
 }
@@ -65,14 +74,21 @@ impl Drop for Trim {
 }
 
 impl Model {
-    /// Int8 model from `weights::dir()`: COHEARME_MODEL_DIR, or the Hugging Face cache with missing files downloaded.
+    /// From `weights::dir()`: the folder in COHEARME_MODEL_DIR, else the Hugging Face cache, where missing files are
+    /// downloaded first.
     pub fn new(pool: Arc<Pool>) -> io::Result<Model> {
-        Model::load(&crate::weights::dir()?, pool, true, 0)
+        Model::load(&crate::weights::dir()?, pool)
     }
 
-    /// From a directory holding model.safetensors and tokenizer.json. `int8: false` keeps f32 linears (the
-    /// reference check); `q4` 1 or 2 makes decoder linears int4 (slower, see NOTES).
-    pub fn load(dir: &Path, pool: Arc<Pool>, int8: bool, q4: u8) -> io::Result<Model> {
+    /// From a folder holding model.safetensors and tokenizer.json. Nothing is downloaded.
+    pub fn load(dir: &Path, pool: Arc<Pool>) -> io::Result<Model> {
+        Model::load_with(dir, pool, true, 0)
+    }
+
+    /// Bench switches: `int8: false` keeps f32 linears (the reference check); `q4` 1 or 2 makes decoder linears int4
+    /// (slower, see NOTES.md).
+    #[doc(hidden)]
+    pub fn load_with(dir: &Path, pool: Arc<Pool>, int8: bool, q4: u8) -> io::Result<Model> {
         if !crate::simd::supported() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -106,9 +122,9 @@ impl Model {
         })
     }
 
-    /// A whole recording, mono, at any rate from `stream::MIN_RATE` (lower gives ""). Non-finite samples count as 0.
+    /// A whole recording, mono, at any rate from `MIN_RATE` (lower gives ""). Non-finite samples count as 0.
     pub fn transcribe(&mut self, pcm: &[f32], rate: u32) -> String {
-        if rate < crate::stream::MIN_RATE {
+        if rate < crate::MIN_RATE {
             return String::new();
         }
         let mut pcm =
@@ -124,6 +140,7 @@ impl Model {
     }
 
     /// Per 80 ms frame of 16 kHz pcm, how much the CTC head favors a word over a gap (see Encoder::speech).
+    #[doc(hidden)]
     pub fn speech(&mut self, pcm: &[f32]) -> Vec<f32> {
         let t = Instant::now();
         let (mel, _, valid) = frontend::log_mel(&self.pool, pcm);
@@ -133,6 +150,7 @@ impl Model {
     }
 
     /// Encodes each chunk, then decodes them as one batch. Chunks too short or silent to hold words give "".
+    #[doc(hidden)]
     pub fn chunks(&mut self, pcms: &[&[f32]]) -> Vec<String> {
         let live: Vec<usize> = (0..pcms.len()).filter(|&i| pcms[i].len() >= MIN_SAMPLES && !silent(pcms[i])).collect();
         let mut out = vec![String::new(); pcms.len()];

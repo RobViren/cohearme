@@ -1,12 +1,42 @@
+# cohearme notes
+
 cohearme: a hand-written Rust CPU engine for CohereLabs/cohere-transcribe-2.0-nano, English transcription only.
 x86-64 AVX2 + FMA + F16C, AVX-VNNI used for int8 when present (COHEARME_ISA=base or vnni forces it). Kernels enable
 their features per function, so the crate builds for baseline x86-64 and needs no flags from a consumer: the same
-speed as -C target-cpu=x86-64-v3 (RTF 0.0069 both, interleaved runs), and Model::load returns Unsupported on a CPU
+speed as -C target-cpu=x86-64-v3 (RTF 0.0069 both, interleaved runs), and Model::new and Model::load return Unsupported on a CPU
 without AVX2/FMA/F16C instead of dying on an illegal instruction. Weight quantization is a target_feature function
 too: baseline rounding is a libm call per weight, which made load 2.7 s. Only dependency: ureq (feature `download`).
-ffmpeg/ffprobe decode input files for the CLI. Public face: README.
+ffmpeg/ffprobe decode input files for the CLI. Public face: README.md.
 
-MODEL (450M, bf16 safetensors, Apache-2.0)
+## Decisions
+
+- Constructor shape follows Speako. `Model::new(pool)` resolves the model folder (below) and downloads into the hub
+  cache when needed; `Model::load(dir, pool)` takes a folder as it is and never downloads. The int8 and int4 bench
+  switches are off the public API: `Model::load_with(dir, pool, int8, q4)` is doc-hidden and reached through the CLI's
+  `--f32` and `--q4`. The type stays `Model`, and `transcribe` and `stream` keep `&mut self`: one model is not shared
+  between threads; `park` and `resume` interleave streams on it.
+- Minimal public surface: `Model`, `Stream`, `Parked`, `Segment`, `StreamOpts`, `MIN_RATE`, `Pool` (`new`, `n`), the
+  `weights` module (repo, revision, pinned sizes and hashes, `locate`, `dir`, `missing`, `hub_cache`) and
+  `std::io::Error`. dense, int4, int8, kernels, lin, pool internals, sha256 and stream internals are crate-private. The
+  modules the CLI, tests and fuzz targets need (audio, decoder, encoder, frontend, json, model, prof, resample, simd,
+  st, tokenizer, wer) and the bench fields of `Model` are `#[doc(hidden)]` and not part of the API.
+- Model folder precedence, first match wins: an explicit folder (`Model::load`, CLI `-m`), then COHEARME_MODEL_DIR,
+  then the Hugging Face hub cache. Only the hub cache downloads. Pinned revision; downloads are checked by size and
+  SHA-256 before the rename; every load checks the SHA-256 of the safetensors header.
+- x86_64 only: `compile_error!` on any other target. AVX2, FMA and F16C are checked at run time (`Unsupported` error).
+- CLI like Speako: explicit subcommands (`transcribe`, `stream`, `paths`, plus the bench commands), `--help`, `-m`
+  for the model folder, `-t` for threads, one-line errors with exit code 2 instead of panics. `paths` prints where the
+  folder resolves, which rule chose it and whether the files are there, without downloading.
+- One pool per crate. cohearme and Speako each own a `Pool` pinned to the P-cores; Rob never runs hearing and speaking
+  at the same time, so they do not contend. Workers spin about 3000 pause loops after a call, then park. Measured
+  2026-12-14 with the model loaded on 8 threads: 0.000 s CPU over 30 s idle after a transcription and over 30 s with
+  an open stream, and 0.000 s in the 200 ms after a stream check.
+- Tests that need the weights are `#[ignore]`.
+
+## Model
+
+450M parameters, bf16 safetensors, Apache-2.0.
+
 Frontend: NeMo log-mel, 16 kHz, 512 FFT, 400 window, 160 hop, 128 mels, preemphasis 0.97, per-mel normalization.
   Same as Parakeet, so frontend.rs is HearAndSpeak's. The reference's 1e-5 dither is skipped.
 Encoder: FastConformer. Subsampler conv2d 3x3 s2 (1->256) + 2x (depthwise 3x3 s2 + pointwise), SiLU, linear
@@ -22,7 +52,8 @@ Long audio: up to 30 s is one chunk; longer is cut at the quietest 0.1 s window 
   (the reference processor's rule), chunks transcribed independently and joined with spaces.
 Unused here: the CTC word timestamp head and word boundary head (aux_ctc.*), language detection.
 
-LAYOUT
+## Layout
+
 src/frontend.rs encoder.rs decoder.rs tokenizer.rs model.rs (chunking, batching), stream.rs, lin.rs (f32 or int8 linear),
 int8.rs kernels.rs dense.rs pool.rs simd*.rs (from HearAndSpeak), audio.rs (ffmpeg + own resampler), wer.rs,
 weights.rs + sha256.rs (download).
@@ -31,21 +62,29 @@ for `cohearme check`). bench/: set.txt (16 clips from ~/Documents/cotg_audio, 2.
 48 kHz opus webm, 931 s total), ref.tsv (reference transcripts, the WER ground truth; untracked, like the audio it transcribes), quiet.sh (waits for an
 idle CPU before timing), crisp.sh (CrispASR runner).
 
-WEIGHTS: model.safetensors and tokenizer.json of CohereLabs/cohere-transcribe-2.0-nano at revision 5c711e69, size and
-sha256 pinned in weights.rs. Model::new and the CLI use weights::dir(): COHEARME_MODEL_DIR as is, else the hub snapshot dir
-(HF_HUB_CACHE, HF_HOME/hub, ~/.cache/huggingface/hub) in huggingface_hub's layout, so python and this share a copy.
+## Weights
+
+model.safetensors and tokenizer.json of CohereLabs/cohere-transcribe-2.0-nano at revision 5c711e69, size and
+sha256 pinned in weights.rs. Model::new and the CLI without -m use weights::dir(): COHEARME_MODEL_DIR as is, else the
+hub snapshot dir (HF_HUB_CACHE, HF_HOME/hub, ~/.cache/huggingface/hub) in huggingface_hub's layout, so python and this
+share a copy.
 A missing or wrong-size file streams to NAME.incomplete, is checked, then renamed. 912 MB took 17 s here. The local
 copy for benches is models/nano (gitignored): COHEARME_MODEL_DIR=models/nano.
 
-  cargo build --release
-  target/release/cohearme FILE...                       transcribe
-  bench/quiet.sh 10 target/release/cohearme bench       RTF and WER vs bench/ref.tsv, hypotheses to out/hyp.tsv
-  target/release/cohearme score bench/ref.tsv X.tsv     score another runtime's output
-  target/release/cohearme stream [--min 20] [--block 100] FILE...   simulated real-time streaming, out/stream/TAG.tsv
-  target/release/cohearme stream --whole FILE...        the same files whole-file, out/stream/whole.tsv
-  python3 bench/streamcmp.py out/stream/whole.tsv out/stream/TAG.tsv GEMINI_DIR   streamed vs whole-file
+```
+cargo build --release
+target/release/cohearme transcribe FILE...            one line per file
+bench/quiet.sh 10 target/release/cohearme bench       RTF and WER vs bench/ref.tsv, hypotheses to out/hyp.tsv
+target/release/cohearme score bench/ref.tsv X.tsv     score another runtime's output
+target/release/cohearme stream --tag T [--min 20] [--block 100] FILE...   simulated real-time streaming, out/stream/T.tsv
+target/release/cohearme stream --tag whole --whole FILE...                the same files whole-file
+python3 bench/streamcmp.py out/stream/whole.tsv out/stream/T.tsv GEMINI_DIR   streamed vs whole-file
+```
 
-RESULTS (i7-14700F, 8 P-cores, 931 s of Rob's speech, each run started when the CPU averaged under 10% busy
+## Results
+
+(i7-14700F, 8 P-cores, 931 s of Rob's speech, each run started when the CPU averaged under 10% busy
+
 over 10 s; other jobs on the box come and go, so expect about 10% noise)
                                        RTF all   RTF <=30 s clips   WER vs reference
   transformers fp32, torch 20 threads  0.0403    0.0544             0 (it is the reference)
@@ -63,7 +102,10 @@ Where the time goes (931 s): encoder 3.7 s (int8 linears about 2.6, attention 0.
 decoder 2.0 s over 1319 batched steps (`cohearme dbench`: 1.0 ms a step at batch 1, 2.0 ms at batch 4, mostly the
 25 linear calls of about 36 us each). Without VNNI the encoder takes 10.5 s and the decoder 2.4 s.
 
-INT4 DECODER (--q4 1: layer linears, --q4 2: also logits; per row and 32-column subgroup, symmetric, unpacked
+## Int4 decoder
+
+(--q4 1: layer linears, --q4 2: also logits; per row and 32-column subgroup, symmetric, unpacked
+
 to int8 for vpdpbusd or maddubs). Not a win, so int8 stays the default:
                          decoder s   RTF      WER       no-VNNI decoder s / RTF
   int8                   1.99        0.0061   0.23%     2.43 / 0.0140
@@ -72,7 +114,8 @@ to int8 for vpdpbusd or maddubs). Not a win, so int8 stays the default:
 Half the weight bytes saves only about 10% of the single-row linear time (0.62 s to 0.55 s over the set): the
 decoder linears are not DRAM bound after all, and the nibble unpacking and per-subgroup scaling eat the rest.
 
-WHAT WORKED
+## What worked
+
 - Int8 everywhere a matrix is: encoder, subsampler pointwise convs, decoder and logits. Weights per output row
   and 128 column group, activations per row and group, vpdpbusd (HearAndSpeak's kernels). Costs about 2 words
   in 2162.
@@ -88,7 +131,10 @@ WHAT WORKED
   long as the linears. Decoder 2.5 s to 2.0 s.
 Not tried: restricting logits to Latin-script tokens (30% of the logits matrix).
 
-RESOURCES (8 threads; probe in the session scratchpad, not kept: /proc/self/status, mallinfo2, /proc/self/stat)
+## Resources
+
+(8 threads; probe in the session scratchpad, not kept: /proc/self/status, mallinfo2, /proc/self/stat)
+
 Load 0.88 s warm, 1.43 s cold (page cache dropped for the file, NVMe btrfs). Allocated after load 615 MB (int8 weights,
 their scales, f32 norms, CTC head kept f32 for exact shortlist logits), RSS 600 MB. Transcribing adds 40 to 80 MB
 (activations, cross-attention caches, per-thread scratch), RSS 680 MB, peak 720 MB on a 276 s file. Per-thread stacks
@@ -97,7 +143,10 @@ open stream and no audio uses 0.00 s CPU in 30 s. Dropping the Model returns RSS
 malloc_trim, because load temporaries raise glibc's mmap threshold so most weights land on the heap, and freed heap
 stayed resident (573 MB) without it. Reload 0.9 s, first transcription after it normal speed.
 
-STREAMING (lib target; Model::stream(rate) -> push / finish / park, Model::resume, Segment { text, start, end, .. },
+## Streaming
+
+(lib target; Model::stream(rate) -> push / finish / park, Model::resume, Segment { text, start, end, .. },
+
 the same shape as HearAndSpeak's Asr::stream so RantCoding's asr_loop can swap engines)
 Speech detector: the model's own CTC word timestamp head on the output of encoder block 9 (index 8, `aux_ctc.heads.8`),
 per 80 ms frame word versus blank. Chosen over energy and over a standalone VAD because it marks the gaps between
@@ -131,7 +180,10 @@ Busy time for 3513 s: whole-file 35 s; streaming 228 s at 100 ms blocks (190 s o
 86 s at 2.5 s blocks. Remaining cut errors are mostly the context dedup keeping a re-transcribed word that changed
 spelling ("their request in" -> "they're requesting"), and some recoveries the whole-file run lost.
 
-HOSTILE INPUT (tests/hostile.rs, fuzz/; the model tests are #[ignore] since they need the weights:
+## Hostile input
+
+(tests/hostile.rs, fuzz/; the model tests are #[ignore] since they need the weights:
+
 COHEARME_MODEL_DIR=models/nano cargo test --release -- --ignored; fuzz: cargo +nightly fuzz run -a TARGET)
 Nano invents text when it hears nothing: a few ms of audio gave 506 tokens of "Can you tell us a little bit more about
 that, Mr. President?", digital silence (and NaN or inf samples, which become 0) "I'm gonna go ahead and do this.", and a

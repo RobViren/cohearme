@@ -63,7 +63,7 @@ impl Pool {
 
     /// f(i) for i in 0..n, one call per worker, returning when all are done. A panic in any f(i) is raised here once
     /// every worker has finished, and the pool stays usable.
-    pub fn run<F: Fn(usize) + Sync>(&self, f: F) {
+    pub(crate) fn run<F: Fn(usize) + Sync>(&self, f: F) {
         if self.n == 1 {
             return f(0);
         }
@@ -101,7 +101,7 @@ impl Pool {
 
     /// Work claimed in grains from a shared counter, so fast cores take more. Slow cores stop claiming once the
     /// fast ones can finish the rest in one grain each; otherwise every call ends waiting on an E-core.
-    pub fn for_each<F: Fn(usize) + Sync>(&self, count: usize, grain: usize, f: F) {
+    pub(crate) fn for_each<F: Fn(usize) + Sync>(&self, count: usize, grain: usize, f: F) {
         let grain = if grain == 0 { (count / (8 * self.n)).max(1) } else { grain };
         let next = AtomicUsize::new(0);
         self.run(|i| {

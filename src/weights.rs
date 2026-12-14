@@ -1,6 +1,8 @@
 //! Model files: model.safetensors and tokenizer.json from CohereLabs/cohere-transcribe-2.0-nano at a pinned revision.
-//! COHEARME_MODEL_DIR names a directory that already holds them. Otherwise they live in the Hugging Face hub cache, laid out
-//! as huggingface_hub lays out a snapshot so either tool reuses the other's copy, and missing ones download on first use.
+//! The model folder is, first match wins: a folder given explicitly (`Model::load`, the CLI's `-m`), then
+//! COHEARME_MODEL_DIR, then the Hugging Face hub cache. Given folders are used as they are. In the hub cache the files
+//! are laid out as huggingface_hub lays out a snapshot, so either tool reuses the other's copy, and a missing or
+//! wrong-size file is downloaded, checked by size and SHA-256, then renamed into place.
 
 use std::io;
 use std::path::PathBuf;
@@ -31,12 +33,25 @@ pub fn snapshot() -> PathBuf {
     hub_cache().join(format!("models--{}", REPO.replace('/', "--"))).join("snapshots").join(REVISION)
 }
 
-/// COHEARME_MODEL_DIR as it is, else the hub snapshot with any file that is missing or the wrong size downloaded first.
-pub fn dir() -> io::Result<PathBuf> {
-    if let Some(d) = var("COHEARME_MODEL_DIR") {
-        return Ok(d);
+/// The model folder when none is given, and the rule that chose it: "COHEARME_MODEL_DIR" or "hub cache".
+pub fn locate() -> (PathBuf, &'static str) {
+    match var("COHEARME_MODEL_DIR") {
+        Some(d) => (d, "COHEARME_MODEL_DIR"),
+        None => (snapshot(), "hub cache"),
     }
-    let dir = snapshot();
+}
+
+/// Names in FILES that `dir` lacks or holds at the wrong size.
+pub fn missing(dir: &std::path::Path) -> Vec<&'static str> {
+    FILES.iter().filter(|f| std::fs::metadata(dir.join(f.0)).map_or(true, |m| m.len() != f.1)).map(|f| f.0).collect()
+}
+
+/// `locate`'s folder; in the hub cache, any file that is missing or the wrong size is downloaded first.
+pub fn dir() -> io::Result<PathBuf> {
+    let (dir, from) = locate();
+    if from != "hub cache" {
+        return Ok(dir);
+    }
     for (name, size, sha) in FILES {
         if std::fs::metadata(dir.join(name)).map_or(true, |m| m.len() != size) {
             fetch(&dir, name, size, sha)?;
