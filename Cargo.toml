@@ -5,10 +5,11 @@ edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/RobViren/cohearme"
 readme = "README.md"
+documentation = "https://docs.rs/cohearme"
 keywords = ["speech", "asr", "transcription", "cohere", "avx2"]
 categories = ["multimedia::audio", "science"]
 description = "CPU speech to text with Cohere Transcribe 2.0 nano, English, x86-64 AVX2, whole-file and streaming"
-exclude = ["bench/", "ref/", "out/", "models/"]
+include = ["/src", "/tests", "/README.md", "/LICENSE"]
 
 [features]
 default = ["download"]
