@@ -1,0 +1,30 @@
+[package]
+name = "tinycoherence"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/RobViren/cohearme"
+readme = "README.md"
+keywords = ["speech", "asr", "transcription", "cohere", "avx2"]
+categories = ["multimedia::audio", "science"]
+description = "CPU speech to text with Cohere Transcribe 2.0 nano, English, x86-64 AVX2, whole-file and streaming"
+exclude = ["bench/", "ref/", "out/", "models/"]
+
+[features]
+default = ["download"]
+download = ["dep:ureq"]
+
+[dependencies]
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tc"
+path = "src/main.rs"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+debug = 1
