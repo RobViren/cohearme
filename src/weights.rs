@@ -1,5 +1,5 @@
 //! Model files: model.safetensors and tokenizer.json from CohereLabs/cohere-transcribe-2.0-nano at a pinned revision.
-//! TC_MODEL_DIR names a directory that already holds them. Otherwise they live in the Hugging Face hub cache, laid out
+//! COHEARME_MODEL_DIR names a directory that already holds them. Otherwise they live in the Hugging Face hub cache, laid out
 //! as huggingface_hub lays out a snapshot so either tool reuses the other's copy, and missing ones download on first use.
 
 use std::io;
@@ -28,9 +28,9 @@ pub fn snapshot() -> PathBuf {
     hub_cache().join(format!("models--{}", REPO.replace('/', "--"))).join("snapshots").join(REVISION)
 }
 
-/// TC_MODEL_DIR as it is, else the hub snapshot with any file that is missing or the wrong size downloaded first.
+/// COHEARME_MODEL_DIR as it is, else the hub snapshot with any file that is missing or the wrong size downloaded first.
 pub fn dir() -> io::Result<PathBuf> {
-    if let Some(d) = var("TC_MODEL_DIR") {
+    if let Some(d) = var("COHEARME_MODEL_DIR") {
         return Ok(d);
     }
     let dir = snapshot();
@@ -50,7 +50,7 @@ fn fetch(dir: &std::path::Path, name: &str, size: u64, sha: &str) -> io::Result<
     let url = format!("https://huggingface.co/{REPO}/resolve/{REVISION}/{name}");
     std::fs::create_dir_all(dir)?;
     let part = dir.join(format!("{name}.incomplete"));
-    eprintln!("tinycoherence: fetching {url} ({} MB) to {}", size >> 20, dir.display());
+    eprintln!("cohearme: fetching {url} ({} MB) to {}", size >> 20, dir.display());
     let t = std::time::Instant::now();
     let resp = ureq::get(&url).call().map_err(|e| io::Error::other(format!("{url}: {e}")))?;
     let mut body = resp.into_body().into_reader();
@@ -75,7 +75,7 @@ fn fetch(dir: &std::path::Path, name: &str, size: u64, sha: &str) -> io::Result<
     }
     f.sync_all()?;
     std::fs::rename(&part, dir.join(name))?;
-    eprintln!("tinycoherence: fetched {name} in {:.1}s", t.elapsed().as_secs_f64());
+    eprintln!("cohearme: fetched {name} in {:.1}s", t.elapsed().as_secs_f64());
     Ok(())
 }
 

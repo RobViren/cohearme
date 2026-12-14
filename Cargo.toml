@@ -1,5 +1,5 @@
 [package]
-name = "tinycoherence"
+name = "cohearme"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ ureq = { version = "3", optional = true, default-features = false, features = ["
 path = "src/lib.rs"
 
 [[bin]]
-name = "tc"
+name = "cohearme"
 path = "src/main.rs"
 
 [profile.release]

@@ -55,7 +55,7 @@ impl Pool {
             .map(|i| {
                 let s = shared.clone();
                 let id = cpu_of(i).map(|c| c.id);
-                thread::Builder::new().name(format!("tc{i}")).spawn(move || work(&s, i, id)).unwrap()
+                thread::Builder::new().name(format!("cohearme{i}")).spawn(move || work(&s, i, id)).unwrap()
             })
             .collect();
         Arc::new(Pool { n, shared, workers, slow, fast, lock: Mutex::new(()) })
@@ -95,7 +95,7 @@ impl Pool {
             resume_unwind(e);
         }
         if s.panicked.swap(false, SeqCst) {
-            panic!("tinycoherence pool worker panicked");
+            panic!("cohearme pool worker panicked");
         }
     }
 

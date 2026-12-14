@@ -1637,7 +1637,7 @@ wheels = [
 ]
 
 [[package]]
-name = "tinycoherence-ref"
+name = "cohearme-ref"
 version = "0"
 source = { virtual = "." }
 dependencies = [

@@ -1,4 +1,4 @@
-//! TinyCoherence: Cohere Transcribe 2.0 nano on x86-64 AVX2. Model::transcribe for whole recordings,
+//! cohearme: Cohere Transcribe 2.0 nano on x86-64 AVX2. Model::transcribe for whole recordings,
 //! Model::stream for audio arriving in blocks.
 
 pub mod audio;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""streamcmp.py BASE.tsv HYP.tsv [GEMINI_DIR]: streamed (HYP) vs whole-file (BASE) nano, both from `tc stream`
+"""streamcmp.py BASE.tsv HYP.tsv [GEMINI_DIR]: streamed (HYP) vs whole-file (BASE) nano, both from `cohearme stream`
 (segments joined by " | "). Prints per clip and total word differences, how many sit within 2 words of a cut on
 either side, WER and fillers vs Gemini, and writes the differences to HYP.diff.txt.
 Normalization is HearAndSpeak/neon_bench/eval/wer.py's."""

@@ -9,10 +9,12 @@ pub fn supported() -> bool {
     is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c")
 }
 
-/// AVX-VNNI for the int8 kernels; TC_ISA=vnni or TC_ISA=base forces the choice.
+/// AVX-VNNI for the int8 kernels; COHEARME_ISA=vnni or COHEARME_ISA=base forces the choice.
 pub fn has_dot() -> bool {
     static DOT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DOT.get_or_init(|| std::env::var("TC_ISA").map_or_else(|_| is_x86_feature_detected!("avxvnni"), |v| v == "vnni"))
+    *DOT.get_or_init(|| {
+        std::env::var("COHEARME_ISA").map_or_else(|_| is_x86_feature_detected!("avxvnni"), |v| v == "vnni")
+    })
 }
 
 #[inline(always)]

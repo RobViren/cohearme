@@ -52,7 +52,7 @@ impl Drop for Trim {
 }
 
 impl Model {
-    /// Int8 model from `weights::dir()`: TC_MODEL_DIR, or the Hugging Face cache with missing files downloaded.
+    /// Int8 model from `weights::dir()`: COHEARME_MODEL_DIR, or the Hugging Face cache with missing files downloaded.
     pub fn new(pool: Arc<Pool>) -> io::Result<Model> {
         Model::load(&crate::weights::dir()?, pool, true, 0)
     }
@@ -63,7 +63,7 @@ impl Model {
         if !crate::simd::supported() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "tinycoherence needs an x86-64 CPU with AVX2, FMA and F16C",
+                "cohearme needs an x86-64 CPU with AVX2, FMA and F16C",
             ));
         }
         let st = SafeTensors::open(&dir.join("model.safetensors"))?;

@@ -1,5 +1,5 @@
-TinyCoherence: a hand-written Rust CPU engine for CohereLabs/cohere-transcribe-2.0-nano, English transcription only.
-x86-64 AVX2 + FMA + F16C, AVX-VNNI used for int8 when present (TC_ISA=base or vnni forces it). Kernels enable
+cohearme: a hand-written Rust CPU engine for CohereLabs/cohere-transcribe-2.0-nano, English transcription only.
+x86-64 AVX2 + FMA + F16C, AVX-VNNI used for int8 when present (COHEARME_ISA=base or vnni forces it). Kernels enable
 their features per function, so the crate builds for baseline x86-64 and needs no flags from a consumer: the same
 speed as -C target-cpu=x86-64-v3 (RTF 0.0069 both, interleaved runs), and Model::load returns Unsupported on a CPU
 without AVX2/FMA/F16C instead of dying on an illegal instruction. Weight quantization is a target_feature function
@@ -27,22 +27,22 @@ src/frontend.rs encoder.rs decoder.rs tokenizer.rs model.rs (chunking, batching)
 int8.rs kernels.rs dense.rs pool.rs simd*.rs (from HearAndSpeak), audio.rs (ffmpeg + own resampler), wer.rs,
 weights.rs + sha256.rs (download).
 ref/: uv project with the transformers reference (ref.py transcribes the bench set, dump.py dumps intermediates
-for `tc check`). bench/: set.txt (16 clips from ~/Documents/cotg_audio, 2.8 s to 276 s, 16/24/48 kHz flac and
+for `cohearme check`). bench/: set.txt (16 clips from ~/Documents/cotg_audio, 2.8 s to 276 s, 16/24/48 kHz flac and
 48 kHz opus webm, 931 s total), ref.tsv (reference transcripts, the WER ground truth; untracked, like the audio it transcribes), quiet.sh (waits for an
 idle CPU before timing), crisp.sh (CrispASR runner).
 
 WEIGHTS: model.safetensors and tokenizer.json of CohereLabs/cohere-transcribe-2.0-nano at revision 5c711e69, size and
-sha256 pinned in weights.rs. Model::new and the CLI use weights::dir(): TC_MODEL_DIR as is, else the hub snapshot dir
+sha256 pinned in weights.rs. Model::new and the CLI use weights::dir(): COHEARME_MODEL_DIR as is, else the hub snapshot dir
 (HF_HUB_CACHE, HF_HOME/hub, ~/.cache/huggingface/hub) in huggingface_hub's layout, so python and this share a copy.
 A missing or wrong-size file streams to NAME.incomplete, is checked, then renamed. 912 MB took 17 s here. The local
-copy for benches is models/nano (gitignored): TC_MODEL_DIR=models/nano.
+copy for benches is models/nano (gitignored): COHEARME_MODEL_DIR=models/nano.
 
   cargo build --release
-  target/release/tc FILE...                 transcribe
-  bench/quiet.sh 10 target/release/tc bench RTF and WER vs bench/ref.tsv, hypotheses to out/hyp.tsv
-  target/release/tc score bench/ref.tsv X.tsv   score another runtime's output
-  target/release/tc stream [--min 20] [--block 100] FILE...   simulated real-time streaming, out/stream/TAG.tsv
-  target/release/tc stream --whole FILE...  the same files whole-file, out/stream/whole.tsv
+  target/release/cohearme FILE...                       transcribe
+  bench/quiet.sh 10 target/release/cohearme bench       RTF and WER vs bench/ref.tsv, hypotheses to out/hyp.tsv
+  target/release/cohearme score bench/ref.tsv X.tsv     score another runtime's output
+  target/release/cohearme stream [--min 20] [--block 100] FILE...   simulated real-time streaming, out/stream/TAG.tsv
+  target/release/cohearme stream --whole FILE...        the same files whole-file, out/stream/whole.tsv
   python3 bench/streamcmp.py out/stream/whole.tsv out/stream/TAG.tsv GEMINI_DIR   streamed vs whole-file
 
 RESULTS (i7-14700F, 8 P-cores, 931 s of Rob's speech, each run started when the CPU averaged under 10% busy
@@ -51,8 +51,8 @@ over 10 s; other jobs on the box come and go, so expect about 10% noise)
   transformers fp32, torch 20 threads  0.0403    0.0544             0 (it is the reference)
   CrispASR (ggml) q8_0, 8 threads      0.0241    0.0257             0.09% (2/2162)
   CrispASR (ggml) f16, 8 threads       0.0371    0.0467             0.09%
-  TinyCoherence int8, 8 threads        0.0061    0.0084             0.23% (5/2162)
-  TinyCoherence, AVX2 without VNNI     0.0140                       0.23%
+  cohearme int8, 8 threads             0.0061    0.0084             0.23% (5/2162)
+  cohearme, AVX2 without VNNI          0.0140                       0.23%
 All word differences are in one 276 s clip on words the model is unsure of ("format" vs "fourmon"). The f32
 build (--f32) matches the reference transcript on the dumped test clip; mel max error 1e-4, subsampler 3e-6.
 llama.cpp has no support for this model; CrispASR (github.com/CrispStrobe/CrispASR, cstr GGUFs) was the GGML
@@ -60,7 +60,7 @@ comparison, checked out in ~/Documents/CrispASR with models in ~/Documents/Crisp
 Bespoke beats ggml here by 3x on short clips and 3.6x overall, and 6x over transformers.
 
 Where the time goes (931 s): encoder 3.7 s (int8 linears about 2.6, attention 0.45, subsampler 0.29),
-decoder 2.0 s over 1319 batched steps (`tc dbench`: 1.0 ms a step at batch 1, 2.0 ms at batch 4, mostly the
+decoder 2.0 s over 1319 batched steps (`cohearme dbench`: 1.0 ms a step at batch 1, 2.0 ms at batch 4, mostly the
 25 linear calls of about 36 us each). Without VNNI the encoder takes 10.5 s and the decoder 2.4 s.
 
 INT4 DECODER (--q4 1: layer linears, --q4 2: also logits; per row and 32-column subgroup, symmetric, unpacked

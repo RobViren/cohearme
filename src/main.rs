@@ -1,20 +1,20 @@
-//! tc FILE...                          transcribe
-//! tc bench [SET] [REF.tsv]            RTF and WER over a list of files in ~/Documents/cotg_audio
-//! tc check DUMP.safetensors          compare against reference intermediates
-//! tc dbench                         decoder step time on a synthetic 35 s encoding, batch 1 and 4
-//! tc score REF.tsv HYP.tsv           WER of any runtime's tsv (name, secs, compute secs, text) and its RTF
-//! tc speech FILE                     the CTC head's word (#) and gap (_) frames, 80 ms each
-//! tc stream [--tag T] [--block MS] [--pause S] [--min S] [--max S] [--every S] [--context S] [--whole] FILE...
-//!                                    feed files in blocks on a simulated real-time clock; segments, latency and
-//!                                    text to out/stream/T.tsv (segments joined by " | "). --whole: whole-file chunks.
+//! cohearme FILE...                        transcribe
+//! cohearme bench [SET] [REF.tsv]          RTF and WER over a list of files in ~/Documents/cotg_audio
+//! cohearme check DUMP.safetensors         compare against reference intermediates
+//! cohearme dbench                         decoder step time on a synthetic 35 s encoding, batch 1 and 4
+//! cohearme score REF.tsv HYP.tsv          WER of any runtime's tsv (name, secs, compute secs, text) and its RTF
+//! cohearme speech FILE                    the CTC head's word (#) and gap (_) frames, 80 ms each
+//! cohearme stream [--tag T] [--block MS] [--pause S] [--min S] [--max S] [--every S] [--context S] [--whole] FILE...
+//!                                         feed files in blocks on a simulated real-time clock; segments, latency and
+//!                                         text to out/stream/T.tsv (segments joined by " | "). --whole: whole-file chunks.
 //! Options: -t threads, --f32 (no int8), -b chunks decoded together (8), --q4 N (decoder
 //! int4: 1 layer linears, 2 also logits), -m model dir (default: weights::dir()).
 
+use cohearme::model::{self, Model};
+use cohearme::{Segment, StreamOpts};
+use cohearme::{audio, frontend, pool, prof, simd, st, weights, wer};
 use std::path::PathBuf;
 use std::time::Instant;
-use tinycoherence::model::{self, Model};
-use tinycoherence::{Segment, StreamOpts};
-use tinycoherence::{audio, frontend, pool, prof, simd, st, weights, wer};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,7 +40,7 @@ fn main() {
         return score(&rest[1], &rest[2]);
     }
     let fail = |e: std::io::Error| -> ! {
-        eprintln!("tc: {e}");
+        eprintln!("cohearme: {e}");
         std::process::exit(1)
     };
     if !simd::supported() {
