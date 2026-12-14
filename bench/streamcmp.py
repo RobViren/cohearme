@@ -40,7 +40,7 @@ def digits(m):
 
 def normalize(text):
     t = text.replace("’", "'").replace("‘", "'")
-    t = re.sub(r"[—–]|\.\.\.|…", " ", t)
+    t = re.sub(r"[\u2014\u2013]|\.\.\.|\u2026", " ", t)
     t = re.sub(r"\d[\d,]*(\.\d+)?%?", digits, t).lower().replace("-", " ")
     t = re.sub(r"[^a-z' ]+", " ", t)
     toks = []
