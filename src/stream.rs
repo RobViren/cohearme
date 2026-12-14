@@ -85,16 +85,19 @@ impl Model {
     }
 
     /// Negative or NaN options take their defaults. max_seconds is held to 2..35, check_every to at least MIN_CHECK,
-    /// context to at most 10, the rest to at most an hour.
+    /// context to at most 10 and max_seconds / 4, the rest to at most an hour.
     pub fn stream_with(&mut self, rate: u32, opts: StreamOpts) -> Stream<'_> {
         let d = StreamOpts::default();
         let pick = |v: f32, d: f32, max: f32| if v >= 0.0 { v.min(max) } else { d };
+        let max_seconds = pick(opts.max_seconds, d.max_seconds, 35.0).max(2.0);
         let opts = StreamOpts {
             pause: pick(opts.pause, d.pause, 3600.0),
             min_seconds: pick(opts.min_seconds, d.min_seconds, 3600.0),
-            max_seconds: pick(opts.max_seconds, d.max_seconds, 35.0).max(2.0),
+            max_seconds,
             check_every: pick(opts.check_every, d.check_every, 3600.0).max(MIN_CHECK),
-            context: pick(opts.context, d.context, 10.0),
+            // Kept context reaches 5/3 of this; it must stay under the max_seconds / 2 where length cuts start, or a
+            // cut can fall inside the context and the stream closes empty segments forever.
+            context: pick(opts.context, d.context, 10.0).min(max_seconds / 4.0),
         };
         let resampler =
             (rate != RATE as u32).then(|| Resampler::new(if rate < MIN_RATE { 0 } else { rate }, RATE as u32));

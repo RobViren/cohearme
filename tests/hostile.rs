@@ -180,6 +180,8 @@ fn stream_edges() {
     ];
     let opts = [
         StreamOpts::default(),
+        StreamOpts { pause: 1e-9, min_seconds: 1e-9, max_seconds: 1e-9, check_every: 22.0, context: 3.0 },
+        StreamOpts { max_seconds: 10.0, context: 10.0, ..StreamOpts::default() },
         StreamOpts {
             pause: f32::NAN,
             min_seconds: -1.0,

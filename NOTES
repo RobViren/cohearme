@@ -138,7 +138,9 @@ that, Mr. President?", digital silence (and NaN or inf samples, which become 0) 
 DC offset resampled from 1 or 8 kHz the same line repeated to the token limit. White noise, clipping and in-place DC
 gave "". So Model::chunks returns "" for audio under 0.25 s or `silent`, the decoder stops at 16 tokens plus one per
 80 ms frame (12.5 a second; the densest real chunk on the bench set is 4.3), and the stream checks at most every 80 ms
-(check_every 0 with one-sample pushes ran the encoder per sample: 54 s for 40 s of audio). Stream options that are
+(check_every 0 with one-sample pushes ran the encoder per sample: 54 s for 40 s of audio), and context is held to
+max_seconds / 4 (fuzzing found that with context past max_seconds / 2 a length cut can land inside the context, and
+the stream closed empty segments forever). Stream options that are
 NaN or negative take defaults. Model::load refuses any model.safetensors whose JSON header differs from the pinned
 one (weights::HEADER_SHA), so tensor shapes need no checks; SafeTensors::open bounds the header and every tensor by
 the file size. The JSON parser stops at 64 levels of nesting rather than recursing until the stack overflows, tokenizer.json errors
